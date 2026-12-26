@@ -3,6 +3,8 @@ name: Update CFFK
 on:
   workflow_dispatch:
   workflow_call:
+  schedule:
+    - cron: "0 0 * * *" # every day
 
 permissions:
   contents: write
@@ -14,28 +16,45 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout instance repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: true
+          show-progress: false
 
       - name: Sync from upstream
         shell: bash
         run: |
           set -euo pipefail
 
-          # Keep instance-specific Cloudflare bindings and deployment settings.
+          # Preserve instance-specific configuration.
           if [ -f wrangler.jsonc ]; then
             cp wrangler.jsonc "$RUNNER_TEMP/wrangler.current.jsonc"
           fi
 
+          # Preserve instance-specific workflows so upstream sync cannot
+          # overwrite this workflow or trigger a workflows-permission rejection.
+          if [ -d .github/workflows ]; then
+            mkdir -p "$RUNNER_TEMP/workflows"
+            cp -a .github/workflows/. "$RUNNER_TEMP/workflows/"
+          fi
+
+          # Update tracked files from upstream.
           git fetch https://github.com/34892002/cffk.git main
           git reset --hard FETCH_HEAD
           upstream_sha="$(git rev-parse --short HEAD)"
 
+          # Restore instance-specific files after the reset.
           if [ -f "$RUNNER_TEMP/wrangler.current.jsonc" ]; then
             cp "$RUNNER_TEMP/wrangler.current.jsonc" wrangler.jsonc
+          fi
+
+          if [ -d "$RUNNER_TEMP/workflows" ]; then
+            mkdir -p .github/workflows
+            cp -a "$RUNNER_TEMP/workflows/." .github/workflows/
           fi
 
           git config user.name "CFFK Updater"
